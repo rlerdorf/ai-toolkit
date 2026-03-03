@@ -1,11 +1,15 @@
 'use client';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback, useImperativeHandle, forwardRef } from 'react';
 import { JobConfig } from '@/types';
 import YAML from 'yaml';
 import Editor, { OnMount } from '@monaco-editor/react';
 import type { editor } from 'monaco-editor';
 import { Settings } from '@/hooks/useSettings';
 import { migrateJobConfig } from './jobConfig';
+
+export type AdvancedJobHandle = {
+  importConfig: () => void;
+};
 
 type Props = {
   jobConfig: JobConfig;
@@ -34,7 +38,7 @@ const yamlConfig: YAML.DocumentOptions &
   directives: true,
 };
 
-export default function AdvancedJob({ jobConfig, setJobConfig, settings }: Props) {
+const AdvancedJob = forwardRef<AdvancedJobHandle, Props>(function AdvancedJob({ jobConfig, setJobConfig, settings }: Props, ref) {
   const [editorValue, setEditorValue] = useState<string>('');
   const lastJobConfigUpdateStringRef = useRef('');
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
@@ -96,6 +100,20 @@ export default function AdvancedJob({ jobConfig, setJobConfig, settings }: Props
     }
   }, [jobConfig]);
 
+  const applyParsedConfig = useCallback((parsed: any) => {
+    try {
+      parsed.config.process[0].sqlite_db_path = './aitk_db.db';
+      parsed.config.process[0].training_folder = settings.TRAINING_FOLDER;
+      parsed.config.process[0].device = 'cuda';
+      parsed.config.process[0].performance_log_every = 10;
+    } catch (e) {
+      console.warn(e);
+    }
+    migrateJobConfig(parsed);
+    lastJobConfigUpdateStringRef.current = JSON.stringify(parsed);
+    setJobConfig(parsed);
+  }, [settings, setJobConfig]);
+
   const handleChange = (value: string | undefined) => {
     if (value === undefined) return;
 
@@ -104,26 +122,43 @@ export default function AdvancedJob({ jobConfig, setJobConfig, settings }: Props
       // Don't update jobConfig if the change came from the editor itself
       // to avoid a circular update loop
       if (JSON.stringify(parsed) !== lastJobConfigUpdateStringRef.current) {
-        lastJobConfigUpdateStringRef.current = JSON.stringify(parsed);
-
-        // We have to ensure certain things are always set
-        try {
-          // parsed.config.process[0].type = 'ui_trainer';
-          parsed.config.process[0].sqlite_db_path = './aitk_db.db';
-          parsed.config.process[0].training_folder = settings.TRAINING_FOLDER;
-          parsed.config.process[0].device = 'cuda';
-          parsed.config.process[0].performance_log_every = 10;
-        } catch (e) {
-          console.warn(e);
-        }
-        migrateJobConfig(parsed);
-        setJobConfig(parsed);
+        applyParsedConfig(parsed);
       }
     } catch (e) {
       // Don't update on parsing errors
       console.warn(e);
     }
   };
+
+  const handleFileImport = useCallback(() => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.yaml,.yml,.json,.jsonc';
+    input.onchange = (e: Event) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const content = reader.result as string;
+        try {
+          const parsed = file.name.endsWith('.json') || file.name.endsWith('.jsonc')
+            ? JSON.parse(content)
+            : YAML.parse(content);
+          applyParsedConfig(parsed);
+          editorRef.current?.getModel()?.setValue(YAML.stringify(parsed, yamlConfig));
+        } catch (err) {
+          console.warn('Failed to parse config file:', err);
+          alert('Failed to parse config file. Please check the file format.');
+        }
+      };
+      reader.readAsText(file);
+    };
+    input.click();
+  }, [applyParsedConfig]);
+
+  useImperativeHandle(ref, () => ({
+    importConfig: handleFileImport,
+  }), [handleFileImport]);
 
   return (
     <>
@@ -143,4 +178,6 @@ export default function AdvancedJob({ jobConfig, setJobConfig, settings }: Props
       />
     </>
   );
-}
+});
+
+export default AdvancedJob;

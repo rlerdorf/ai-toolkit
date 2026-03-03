@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { defaultJobConfig, defaultDatasetConfig, migrateJobConfig } from './jobConfig';
 import { jobTypeOptions } from './options';
@@ -16,7 +16,7 @@ import { TopBar, MainContent } from '@/components/layout';
 import { Button } from '@headlessui/react';
 import { FaChevronLeft } from 'react-icons/fa';
 import SimpleJob from './SimpleJob';
-import AdvancedJob from './AdvancedJob';
+import AdvancedJob, { AdvancedJobHandle } from './AdvancedJob';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import { apiClient } from '@/utils/api';
 
@@ -33,6 +33,7 @@ export default function TrainingForm() {
   const { datasets, status: datasetFetchStatus } = useDatasetList();
   const [datasetOptions, setDatasetOptions] = useState<{ value: string; label: string }[]>([]);
   const [showAdvancedView, setShowAdvancedView] = useState(false);
+  const advancedJobRef = useRef<AdvancedJobHandle>(null);
 
   const [jobConfig, setJobConfig] = useNestedState<JobConfig>(objectCopy(defaultJobConfig));
   const [status, setStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
@@ -196,6 +197,16 @@ export default function TrainingForm() {
           </>
         )}
 
+        {showAdvancedView && (
+          <div className="pr-2">
+            <Button
+              className="text-gray-200 bg-gray-800 px-3 py-1 rounded-md"
+              onClick={() => advancedJobRef.current?.importConfig()}
+            >
+              Import Config
+            </Button>
+          </div>
+        )}
         <div className="pr-2">
           <Button
             className="text-gray-200 bg-gray-800 px-3 py-1 rounded-md"
@@ -218,6 +229,7 @@ export default function TrainingForm() {
       {showAdvancedView ? (
         <div className="pt-[48px] absolute top-0 left-0 w-full h-full overflow-auto">
           <AdvancedJob
+            ref={advancedJobRef}
             jobConfig={jobConfig}
             setJobConfig={setJobConfig}
             status={status}
